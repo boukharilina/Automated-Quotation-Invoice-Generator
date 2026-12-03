@@ -2,8 +2,8 @@ import { requirePage } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { PageHeader, Table } from "@/components/ui";
 
-const ACTIONS: Record<string, string> = { create: "Création", update: "Modification", status: "Changement de statut", payment: "Paiement", convert: "Conversion", login: "Connexion" };
-const ENT: Record<string, string> = { quote: "Devis", invoice: "Facture", customer: "Client", service: "Service", user: "Utilisateur", settings: "Paramètres" };
+const ACTIONS: Record<string, string> = { create: "Création", update: "Modification", status: "Changement de statut", payment: "Paiement", convert: "Conversion", login: "Connexion", delete: "Suppression" };
+const ENT: Record<string, string> = { quote: "Devis", invoice: "Facture", payment: "Paiement", customer: "Client", service: "Service", user: "Utilisateur", settings: "Paramètres" };
 
 export default async function Audit({ searchParams }: { searchParams: Promise<{ entity?: string; page?: string }> }) {
   await requirePage("audit");

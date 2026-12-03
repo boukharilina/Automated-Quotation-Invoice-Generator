@@ -1,13 +1,14 @@
 import Link from "next/link";
-import { requirePage } from "@/lib/auth";
+import { requirePage, can } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { fmt, fromM, toM } from "@/lib/money";
 import { searchPayments, type PaymentSearch } from "@/lib/reports";
 import { fmtDate, METHODS, refreshStatuses } from "@/lib/util";
 import { A, PageHeader, Right, Table } from "@/components/ui";
+import { DeleteButton } from "@/components/Actions";
 
 export default async function Payments({ searchParams }: { searchParams: Promise<PaymentSearch> }) {
-  await requirePage("payments");
+  const canDelete = can((await requirePage("payments")).role, "delete");
   const { q = "", method = "", from = "", to = "" } = await searchParams;
   const filtered = Boolean(q || method || from || to);
   const db = await getDb(); await refreshStatuses(db);
@@ -40,11 +41,12 @@ export default async function Payments({ searchParams }: { searchParams: Promise
         {filtered && <Link href="/payments" className="btn-ghost">Réinitialiser</Link>}
       </form>
       <p className="mb-2 text-sm text-slate-600">{found.length} paiement(s) – total : <b>{fmt(total)}</b>{found.length > pays.length && ` (les ${pays.length} plus récents sont affichés)`}</p>
-      <Table head={["Reçu", "Date", "Client", "Facture", "Mode", "Référence", { t: "Montant", right: true }, ""]} empty={filtered ? "Aucun paiement ne correspond à ces filtres." : "Aucun paiement."}>
+      <Table head={["Reçu", "Date", "Client", "Facture", "Mode", "Référence", { t: "Montant", right: true }, "", ...(canDelete ? [""] : [])]} empty={filtered ? "Aucun paiement ne correspond à ces filtres." : "Aucun paiement."}>
         {pays.map((p) => (
           <tr key={p.id}><td className="td">{p.receipt_number}</td><td className="td">{fmtDate(p.paid_on)}</td><td className="td">{p.full_name}</td>
             <td className="td"><A href={`/invoices/${p.invoice_id}`}>{p.invoice_number}</A></td><td className="td">{METHODS[p.method]}</td><td className="td">{p.reference || "—"}</td>
-            <Right>{fmt(p.amount)}</Right><td className="td"><a className="font-medium text-brand hover:underline" target="_blank" href={`/api/payments/${p.id}/pdf`}>Reçu PDF</a></td></tr>
+            <Right>{fmt(p.amount)}</Right><td className="td"><a className="font-medium text-brand hover:underline" target="_blank" href={`/api/payments/${p.id}/pdf`}>Reçu PDF</a></td>
+            {canDelete && <td className="td"><DeleteButton kind="payments" id={p.id} number={p.receipt_number} /></td>}</tr>
         ))}
       </Table>
     </>

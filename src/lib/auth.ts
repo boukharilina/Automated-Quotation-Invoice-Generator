@@ -4,11 +4,11 @@ import { SignJWT, jwtVerify } from "jose";
 import { getDb } from "./db";
 
 export type Role = "admin" | "accounting" | "sales";
-export type Perm = "dashboard" | "customers" | "quotes" | "invoices" | "payments" | "discount" | "settings" | "users" | "audit" | "export" | "archive" | "vat";
+export type Perm = "dashboard" | "customers" | "quotes" | "invoices" | "payments" | "discount" | "settings" | "users" | "audit" | "export" | "archive" | "vat" | "delete";
 
 export interface SessionUser { id: number; email: string; name: string; role: Role }
 
-const ALL: Perm[] = ["dashboard", "customers", "quotes", "invoices", "payments", "discount", "settings", "users", "audit", "export", "archive", "vat"];
+const ALL: Perm[] = ["dashboard", "customers", "quotes", "invoices", "payments", "discount", "settings", "users", "audit", "export", "archive", "vat", "delete"];
 const MATRIX: Record<Role, Perm[]> = {
   admin: ALL,
   accounting: ["dashboard", "customers", "quotes", "invoices", "payments", "discount", "export", "archive", "vat"],

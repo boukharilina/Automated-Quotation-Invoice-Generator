@@ -197,6 +197,65 @@ export async function addPayment(user: SessionUser, invoiceId: number, raw: unkn
   });
 }
 
+/** Après une suppression, le compteur revient au plus grand numéro restant : pas de trou en fin de série (nettoyage des essais). */
+async function rewindCounter(q: Q, table: "quotes" | "invoices" | "payments", column: "number" | "receipt_number", number: string) {
+  const [kind, year] = number.split("-");
+  await q.query("SELECT last FROM counters WHERE kind=$1 AND year=$2 FOR UPDATE", [kind, Number(year)]);
+  const { rows } = await q.query<{ n: number }>(`SELECT COALESCE(MAX(split_part(${column},'-',3)::int),0) AS n FROM ${table} WHERE ${column} LIKE $1`, [`${kind}-${year}-%`]);
+  await q.query("UPDATE counters SET last=$3 WHERE kind=$1 AND year=$2", [kind, Number(year), rows[0].n]);
+}
+
+/** Suppression définitive d'un devis (ses lignes suivent par cascade). Refusée tant qu'une facture, même annulée, y est liée. */
+export async function deleteQuote(user: SessionUser, id: number) {
+  const db = await getDb();
+  return db.tx(async (q) => {
+    const cur = (await q.query<any>("SELECT * FROM quotes WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    if (!cur) throw new AppError("Devis introuvable.", 404);
+    const linked = (await q.query<{ number: string }>("SELECT number FROM invoices WHERE quote_id=$1 ORDER BY id", [id])).rows;
+    if (linked.length) throw new AppError(`Supprimez d'abord la facture liée à ce devis (${linked.map((i) => i.number).join(", ")}).`, 409);
+    await q.query("DELETE FROM quotes WHERE id=$1", [id]);
+    await rewindCounter(q, "quotes", "number", cur.number);
+    await audit(q, user, "delete", "quote", id, { number: cur.number, customer_id: cur.customer_id, total_ttc: cur.total_ttc, status: cur.status });
+    return { ok: true };
+  });
+}
+
+/** Suppression définitive d'une facture sans paiement ; le devis d'origine redevient « accepté ». */
+export async function deleteInvoice(user: SessionUser, id: number) {
+  const db = await getDb();
+  return db.tx(async (q) => {
+    const cur = (await q.query<any>("SELECT * FROM invoices WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    if (!cur) throw new AppError("Facture introuvable.", 404);
+    const pays = (await q.query<{ receipt_number: string }>("SELECT receipt_number FROM payments WHERE invoice_id=$1 ORDER BY id", [id])).rows;
+    if (pays.length) throw new AppError(`Supprimez d'abord les paiements de cette facture (${pays.map((p) => p.receipt_number).join(", ")}).`, 409);
+    await q.query("DELETE FROM invoices WHERE id=$1", [id]);
+    if (cur.quote_id)
+      await q.query("UPDATE quotes SET status='accepted', updated_at=now() WHERE id=$1 AND status='converted' AND NOT EXISTS (SELECT 1 FROM invoices WHERE quote_id=$1 AND status<>'cancelled')", [cur.quote_id]);
+    await rewindCounter(q, "invoices", "number", cur.number);
+    await audit(q, user, "delete", "invoice", id, { number: cur.number, customer_id: cur.customer_id, total_ttc: cur.total_ttc, status: cur.status });
+    return { ok: true };
+  });
+}
+
+/** Suppression définitive d'un paiement : le montant réglé et le statut de la facture sont recalculés. */
+export async function deletePayment(user: SessionUser, id: number) {
+  const db = await getDb();
+  return db.tx(async (q) => {
+    const found = (await q.query<{ invoice_id: number }>("SELECT invoice_id FROM payments WHERE id=$1", [id])).rows[0];
+    if (!found) throw new AppError("Paiement introuvable.", 404);
+    // Même ordre de verrouillage que addPayment : la facture d'abord.
+    const inv = (await q.query<any>("SELECT * FROM invoices WHERE id=$1 FOR UPDATE", [found.invoice_id])).rows[0];
+    const pay = (await q.query<any>("DELETE FROM payments WHERE id=$1 RETURNING *", [id])).rows[0];
+    if (!pay) throw new AppError("Paiement introuvable.", 404);
+    const paid = toM((await q.query<{ s: number }>("SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE invoice_id=$1", [inv.id])).rows[0].s);
+    const status = paid >= toM(inv.total_ttc) ? "paid" : inv.due_date < today() ? "overdue" : paid > 0 ? "partially_paid" : "issued";
+    await q.query("UPDATE invoices SET amount_paid=$1, status=$2, updated_at=now() WHERE id=$3", [fromM(paid), status, inv.id]);
+    await rewindCounter(q, "payments", "receipt_number", pay.receipt_number);
+    await audit(q, user, "delete", "payment", id, { invoice: inv.number, receipt: pay.receipt_number, amount: pay.amount, method: pay.method, status });
+    return { ok: true };
+  });
+}
+
 export async function getDoc(kind: Kind, id: number) {
   const t = T[kind];
   const db = await getDb();

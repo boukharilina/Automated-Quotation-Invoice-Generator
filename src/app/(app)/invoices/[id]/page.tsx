@@ -6,7 +6,7 @@ import { getDoc } from "@/lib/docs";
 import { fmt } from "@/lib/money";
 import { fmtDate, METHODS, today } from "@/lib/util";
 import { A, Badge, PageHeader, Right, Table } from "@/components/ui";
-import { InvoiceActions, PaymentForm } from "@/components/Actions";
+import { DeleteButton, InvoiceActions, PaymentForm } from "@/components/Actions";
 import { DocBody } from "@/components/DocBody";
 import { EmailButton, PrintPdfButton } from "@/components/DocTools";
 
@@ -15,6 +15,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const d = await getDoc("invoice", Number((await params).id));
   if (!d) notFound();
   const remaining = Math.round((d.total_ttc - d.amount_paid) * 1000) / 1000;
+  const canDelete = can(user.role, "delete");
   const canPay = can(user.role, "payments") && !["draft", "cancelled"].includes(d.status) && remaining > 0;
   return (
     <>
@@ -32,10 +33,11 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       <DocBody d={d} second={{ label: "Échéance", value: fmtDate(d.due_date) }} />
       <h2 className="mb-2 mt-8 text-lg font-semibold text-brand">Paiements</h2>
       {canPay && <div className="card mb-4 p-5"><PaymentForm invoiceId={d.id} remaining={remaining} today={today()} /></div>}
-      <Table head={["Reçu", "Date", "Mode", "Référence", { t: "Montant", right: true }, ""]} empty="Aucun paiement enregistré.">
+      <Table head={["Reçu", "Date", "Mode", "Référence", { t: "Montant", right: true }, "", ...(canDelete ? [""] : [])]} empty="Aucun paiement enregistré.">
         {d.payments.map((p: any) => (
           <tr key={p.id}><td className="td">{p.receipt_number}</td><td className="td">{fmtDate(p.paid_on)}</td><td className="td">{METHODS[p.method]}</td><td className="td">{p.reference || "—"}</td>
-            <Right>{fmt(p.amount)}</Right><td className="td text-right"><a className="font-medium text-brand hover:underline" target="_blank" href={`/api/payments/${p.id}/pdf`}>Reçu PDF</a></td></tr>
+            <Right>{fmt(p.amount)}</Right><td className="td text-right"><a className="font-medium text-brand hover:underline" target="_blank" href={`/api/payments/${p.id}/pdf`}>Reçu PDF</a></td>
+            {canDelete && <td className="td"><DeleteButton kind="payments" id={p.id} number={p.receipt_number} /></td>}</tr>
         ))}
       </Table>
     </>
